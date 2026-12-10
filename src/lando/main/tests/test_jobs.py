@@ -13,10 +13,12 @@ from lando.main.models.jobs import (
     ABORTED_ERROR_TEMPLATE,
     DEFAULT_MAX_JOB_ATTEMPTS,
     JobAction,
+    JobNiceness,
     JobStatus,
 )
 from lando.main.models.landing_job import LandingJob
 from lando.main.models.uplift import UpliftJob
+from lando.main.scm import SCMType
 
 MAX_ATTEMPTS = 3
 
@@ -135,3 +137,35 @@ def test__models__BaseJob__wait_leaves_the_queue(make_landing_job: Callable):
     assert LandingJob.next_job().filter(id=job.id).exists(), (
         "A resubmitted job should be offered to a worker."
     )
+
+
+@pytest.mark.django_db
+def test_job_queue_orders_by_status_priority_then_niceness(
+    make_landing_job: Callable,
+    repo_mc: Callable,
+):
+    repo = repo_mc(SCMType.GIT)
+
+    def job(status=JobStatus.SUBMITTED, priority=0, nice=JobNiceness.NEUTRAL):
+        return make_landing_job(
+            target_repo=repo, status=status, priority=priority, nice=nice
+        )
+
+    # Created in the reverse of the expected order, apart from the two neutral jobs.
+    nice = job(nice=JobNiceness.NICE)
+    older_neutral = job()
+    newer_neutral = job()
+    urgent = job(nice=JobNiceness.URGENT)
+    high_priority = job(priority=5, nice=JobNiceness.NICE)
+    deferred = job(status=JobStatus.DEFERRED, nice=JobNiceness.NICE)
+
+    queue = list(LandingJob.job_queue_query(grace_seconds=0))
+
+    assert queue == [
+        deferred,
+        high_priority,
+        urgent,
+        older_neutral,
+        newer_neutral,
+        nice,
+    ]

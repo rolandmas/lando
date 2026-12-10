@@ -1,6 +1,7 @@
 import pytest
 from django.contrib.auth.models import User
 
+from lando.main.models.jobs import JobNiceness
 from lando.ui.legacy.forms import (
     TransplantRequestForm,
     UpliftAssessmentLinkForm,
@@ -140,3 +141,29 @@ def test__TransplantRequestForm(data, mailbox, errors):
             assert "author_email" not in form.cleaned_data
     else:
         assert form.errors == errors
+
+
+@pytest.mark.parametrize(
+    "submitted,nice",
+    (
+        (None, JobNiceness.NEUTRAL),
+        ("1", JobNiceness.NICE),
+        ("0", JobNiceness.NEUTRAL),
+        ("-1", JobNiceness.URGENT),
+    ),
+)
+def test_TransplantRequestForm_nice(submitted, nice):
+    data = {"landing_path": "[]"}
+    if submitted is not None:
+        data["nice"] = submitted
+
+    form = TransplantRequestForm(data)
+    form.is_valid()
+
+    assert form.cleaned_data["nice"] == nice
+
+
+def test_TransplantRequestForm_nice_rejects_other_values():
+    form = TransplantRequestForm({"landing_path": "[]", "nice": "100"})
+
+    assert "nice" in form.errors, "Arbitrary values should be rejected."

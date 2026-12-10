@@ -42,6 +42,7 @@ from lando.main.models import (
     LandingJob,
     Repo,
 )
+from lando.main.models.jobs import JobNiceness
 from lando.main.models.revision import Revision
 from lando.main.scm import SCMType
 from lando.main.support import LegacyAPIException
@@ -847,6 +848,48 @@ def test_integrated_transplant_SHIPPING_flag(
     assert job.status == JobStatus.SUBMITTED
     assert job.landed_phabricator_revisions == {1: 1}
     assert job.priority == 5, "Incorrect job priority for SHIPPING request"
+
+
+@pytest.mark.parametrize(
+    "data,expected_nice",
+    (
+        ({}, JobNiceness.NEUTRAL),
+        ({"nice": JobNiceness.URGENT}, JobNiceness.URGENT),
+        ({"nice": JobNiceness.NICE}, JobNiceness.NICE),
+    ),
+)
+@pytest.mark.django_db(transaction=True)
+def test_integrated_transplant_niceness(
+    app,
+    user,
+    phabdouble,
+    release_management_project,
+    needs_data_classification_project,
+    register_codefreeze_uri,
+    mocked_repo_config,
+    data,
+    expected_nice,
+):
+    phabrepo = phabdouble.repo(name="mozilla-central")
+    d1 = phabdouble.diff()
+    r1 = phabdouble.revision(diff=d1, repo=phabrepo)
+    phabdouble.reviewer(r1, phabdouble.user(username="reviewer"))
+
+    result, status_code = legacy_api_transplants.post(
+        phabdouble.get_phabricator_client(),
+        user,
+        {
+            "landing_path": [
+                {"revision_id": "D{}".format(r1["id"]), "diff_id": d1["id"]},
+            ],
+            **data,
+        },
+    )
+
+    assert status_code == 202
+    job = LandingJob.objects.get(pk=result["id"])
+    assert job.nice == expected_nice, "Incorrect job niceness"
+    assert job.priority == 0, "Niceness should not change the priority"
 
 
 @pytest.mark.django_db(transaction=True)

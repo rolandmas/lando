@@ -48,6 +48,7 @@ from lando.main.models import (
     Repo,
     add_revisions_to_job,
 )
+from lando.main.models.jobs import JobNiceness
 from lando.main.support import LegacyAPIException, diff_has_disallowed_author
 from lando.utils.phabricator import PhabricatorClient
 from lando.utils.tasks import admin_remove_phab_project
@@ -226,6 +227,8 @@ def post(phab: PhabricatorClient, user: User, data: dict) -> tuple[dict[str, int
 
     if SHIPPING[0] in flags:
         extra_job_options["priority"] = 5
+
+    extra_job_options["nice"] = data.get("nice", JobNiceness.NEUTRAL)
 
     mailbox = data.get("mailbox", None)
     has_disallowed_author_diffs = any(

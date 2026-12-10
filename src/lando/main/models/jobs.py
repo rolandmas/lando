@@ -102,6 +102,17 @@ class JobStatus(models.TextChoices):
         return [cls.FAILED, cls.LANDED, cls.CANCELLED, cls.ABORTED]
 
 
+class JobNiceness(models.IntegerChoices):
+    """How willing a job is to let others of the same priority go first.
+
+    As with Unix `nice`, lower values are processed first.
+    """
+
+    URGENT = -1, gettext_lazy("Urgent")
+    NEUTRAL = 0, gettext_lazy("Neutral")
+    NICE = 1, gettext_lazy("Nice")
+
+
 @enum.unique
 class JobAction(enum.Enum):
     """Various actions that can be applied to a LandingJob.
@@ -180,6 +191,9 @@ class BaseJob(BaseModel):
 
     # Priority of the job. Higher values are processed first.
     priority = models.IntegerField(default=0)
+
+    # Niceness requested by the user, ordering jobs of equal priority.
+    nice = models.IntegerField(choices=JobNiceness, default=JobNiceness.NEUTRAL)
 
     # Duration of job from start to finish
     duration_seconds = models.IntegerField(default=0)
@@ -370,7 +384,7 @@ class BaseJob(BaseModel):
             q = q.filter(target_repo__in=repositories)
 
         q = q.annotate(status_order=JobStatus.ordering()).order_by(
-            "-status_order", "-priority", "created_at"
+            "-status_order", "-priority", "nice", "created_at"
         )
 
         return q
